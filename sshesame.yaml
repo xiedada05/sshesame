@@ -20,6 +20,14 @@ logging:
   # If unspecified or null, activity logs are written to standard out.
   file: null
 
+  mongodb:
+    # The MongoDB connection string, database name and collection to output activity logs to. 
+    # Debug and error logs are still written to standard error.
+    # If connection string is unspecified or null, no database connection will be established.
+    connstring: mongodb://localhost:27017
+    database: main
+    collection: sshesame_test
+
   # Make activity logs JSON-formatted instead of human readable.
   json: false
 

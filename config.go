@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -15,6 +16,8 @@ import (
 	"os"
 	"path"
 
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v2"
 )
@@ -25,13 +28,25 @@ type serverConfig struct {
 	TCPIPServices map[uint32]string `yaml:"tcpip_services"`
 }
 
+type mongoDBConfig struct {
+	ConnString string `yaml:"connstring"`
+	Database   string `yaml:"database"`
+	Collection string `yaml:"collection"`
+}
+
+type mongoDBHandle struct {
+	client     *mongo.Client
+	collection *mongo.Collection
+}
+
 type loggingConfig struct {
-	File           string `yaml:"file"`
-	JSON           bool   `yaml:"json"`
-	Timestamps     bool   `yaml:"timestamps"`
-	MetricsAddress string `yaml:"metrics_address"`
-	Debug          bool   `yaml:"debug"`
-	SplitHostPort  bool   `yaml:"split_host_port"`
+	File           string        `yaml:"file"`
+	MongoDB        mongoDBConfig `yaml:"mongodb"`
+	JSON           bool          `yaml:"json"`
+	Timestamps     bool          `yaml:"timestamps"`
+	MetricsAddress string        `yaml:"metrics_address"`
+	Debug          bool          `yaml:"debug"`
+	SplitHostPort  bool          `yaml:"split_host_port"`
 }
 
 type commonAuthConfig struct {
@@ -76,6 +91,7 @@ type config struct {
 	parsedHostKeys []ssh.Signer
 	sshConfig      *ssh.ServerConfig
 	logFileHandle  io.WriteCloser
+	mongoDBHandle  *mongoDBHandle
 }
 
 func (cfg *config) setDefaults() {
@@ -233,6 +249,27 @@ func (cfg *config) setupLogging() error {
 	} else {
 		log.SetFlags(0)
 	}
+
+	if cfg.mongoDBHandle != nil {
+		cfg.mongoDBHandle.client.Disconnect(context.Background())
+		cfg.mongoDBHandle = nil
+	}
+	if cfg.Logging.MongoDB.ConnString != "" {
+		client, err := mongo.Connect(options.Client().ApplyURI(cfg.Logging.MongoDB.ConnString))
+		if err != nil {
+			return fmt.Errorf("failed to connect to MongoDB: %v", err)
+		}
+		if err := client.Ping(context.Background(), nil); err != nil {
+			return fmt.Errorf("failed to ping MongoDB: %v", err)
+		}
+		collection := client.Database(cfg.Logging.MongoDB.Database).Collection(cfg.Logging.MongoDB.Collection)
+		cfg.mongoDBHandle = &mongoDBHandle{
+			client:     client,
+			collection: collection,
+		}
+		infoLogger.Printf("Connected to MongoDB: %s/%s/%s", cfg.Logging.MongoDB.ConnString, cfg.Logging.MongoDB.Database, cfg.Logging.MongoDB.Collection)
+	}
+
 	return nil
 }
 

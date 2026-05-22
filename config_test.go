@@ -408,6 +408,7 @@ func TestDefaultConfigFile(t *testing.T) {
 	// Unset them so they don't affect the comparison.
 	cfg.Auth.KeyboardInteractiveAuth.Instruction = ""
 	cfg.Auth.KeyboardInteractiveAuth.Questions = nil
+	cfg.Logging.MongoDB = mongoDBConfig{}
 
 	writeTestKeys(t, dataDir)
 	defaultCfg := &config{}

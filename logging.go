@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type logEntry interface {
@@ -380,21 +383,30 @@ func (entry debugChannelRequestLog) eventType() string {
 	return "debug_channel_request"
 }
 
-func (context connContext) logEvent(entry logEntry) {
-	if strings.HasPrefix(entry.eventType(), "debug_") && !context.cfg.Logging.Debug {
+func (ctx connContext) logEvent(entry logEntry) {
+	if strings.HasPrefix(entry.eventType(), "debug_") && !ctx.cfg.Logging.Debug {
 		return
 	}
-	if context.cfg.Logging.JSON {
+
+	if !ctx.cfg.Logging.JSON && ctx.cfg.mongoDBHandle == nil {
+		log.Printf("[%v] %v", ctx.RemoteAddr().String(), entry)
+		return
+	}
+
+	var timestamp time.Time = time.Now()
+	tcpSource := ctx.RemoteAddr().(*net.TCPAddr)
+	source := getAddressLog(tcpSource.IP.String(), tcpSource.Port, ctx.cfg)
+
+	if ctx.cfg.Logging.JSON {
 		var jsonEntry interface{}
-		tcpSource := context.RemoteAddr().(*net.TCPAddr)
-		source := getAddressLog(tcpSource.IP.String(), tcpSource.Port, context.cfg)
-		if context.cfg.Logging.Timestamps {
+
+		if ctx.cfg.Logging.Timestamps {
 			jsonEntry = struct {
 				Time      string      `json:"time"`
 				Source    interface{} `json:"source"`
 				EventType string      `json:"event_type"`
 				Event     logEntry    `json:"event"`
-			}{time.Now().Format(time.RFC3339), source, entry.eventType(), entry}
+			}{timestamp.Format(time.RFC3339), source, entry.eventType(), entry}
 		} else {
 			jsonEntry = struct {
 				Source    interface{} `json:"source"`
@@ -402,6 +414,7 @@ func (context connContext) logEvent(entry logEntry) {
 				Event     logEntry    `json:"event"`
 			}{source, entry.eventType(), entry}
 		}
+
 		logBytes, err := json.Marshal(jsonEntry)
 		if err != nil {
 			warningLogger.Printf("Failed to log event: %v", err)
@@ -409,6 +422,38 @@ func (context connContext) logEvent(entry logEntry) {
 		}
 		log.Print(string(logBytes))
 	} else {
-		log.Printf("[%v] %v", context.RemoteAddr().String(), entry)
+		log.Printf("[%v] %v", ctx.RemoteAddr().String(), entry)
+	}
+
+	if ctx.cfg.mongoDBHandle != nil {
+		jsonBytes, err := json.Marshal(entry)
+		if err != nil {
+			warningLogger.Printf("Failed to marshal event for MongoDB: %v", err)
+			return
+		}
+		var eventDoc bson.D
+		if err := bson.UnmarshalExtJSON(jsonBytes, false, &eventDoc); err != nil {
+			warningLogger.Printf("Failed to unmarshal event for MongoDB: %v", err)
+			return
+		}
+
+		mongoSource := bson.D{
+			{"host", tcpSource.IP.String()},
+			{"port", tcpSource.Port},
+		}
+
+		mongoEntry := bson.D{
+			{"time", timestamp},
+			{"source", mongoSource},
+			{"event_type", entry.eventType()},
+			{"event", eventDoc},
+		}
+
+		go func() {
+			_, err := ctx.cfg.mongoDBHandle.collection.InsertOne(context.Background(), mongoEntry)
+			if err != nil {
+				warningLogger.Printf("Failed to log event to MongoDB: %v", err)
+			}
+		}()
 	}
 }
