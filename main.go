@@ -68,6 +68,21 @@ func main() {
 	}
 	defer listener.Close()
 
+	shutdownSignals := make(chan os.Signal, 1)
+	shutdown := make(chan struct{})
+	go func() {
+		signal, ok := <-shutdownSignals
+		if !ok {
+			return
+		}
+		infoLogger.Printf("Shutting down due to %s", signal)
+		listener.Close()
+		close(shutdown)
+	}()
+	signal.Notify(shutdownSignals, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(shutdownSignals)
+	defer close(shutdownSignals)
+
 	infoLogger.Printf("Listening on %v", listener.Addr())
 
 	if cfg.Logging.MetricsAddress != "" {
@@ -83,9 +98,19 @@ func main() {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			warningLogger.Printf("Failed to accept connection: %v", err)
-			continue
+			select {
+			case <-shutdown:
+				// Listener was closed due to shutdown; exit the accept loop.
+			default:
+				warningLogger.Printf("Failed to accept connection: %v", err)
+				continue
+			}
+			break
 		}
 		go handleConnection(conn, cfg)
+	}
+
+	if cfg.mongoDBHandle != nil {
+		cfg.mongoDBHandle.close()
 	}
 }

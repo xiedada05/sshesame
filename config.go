@@ -37,6 +37,18 @@ type mongoDBConfig struct {
 type mongoDBHandle struct {
 	client     *mongo.Client
 	collection *mongo.Collection
+	events     chan interface{}
+	done       chan struct{}
+}
+
+const mongoDBEventQueueSize = 4096
+
+func (handle *mongoDBHandle) close() {
+	close(handle.events)
+	<-handle.done
+	if err := handle.client.Disconnect(context.Background()); err != nil {
+		warningLogger.Printf("Failed to disconnect from MongoDB: %v", err)
+	}
 }
 
 type loggingConfig struct {
@@ -251,7 +263,7 @@ func (cfg *config) setupLogging() error {
 	}
 
 	if cfg.mongoDBHandle != nil {
-		cfg.mongoDBHandle.client.Disconnect(context.Background())
+		cfg.mongoDBHandle.close()
 		cfg.mongoDBHandle = nil
 	}
 	if cfg.Logging.MongoDB.ConnString != "" {
@@ -263,10 +275,22 @@ func (cfg *config) setupLogging() error {
 			return fmt.Errorf("failed to ping MongoDB: %v", err)
 		}
 		collection := client.Database(cfg.Logging.MongoDB.Database).Collection(cfg.Logging.MongoDB.Collection)
+		events := make(chan interface{}, mongoDBEventQueueSize)
+		done := make(chan struct{})
 		cfg.mongoDBHandle = &mongoDBHandle{
 			client:     client,
 			collection: collection,
+			events:     events,
+			done:       done,
 		}
+		go func() {
+			for event := range events {
+				if _, err := collection.InsertOne(context.Background(), event); err != nil {
+					warningLogger.Printf("Failed to log event to MongoDB: %v", err)
+				}
+			}
+			close(done)
+		}()
 		infoLogger.Printf("Connected to MongoDB: %s/%s/%s", cfg.Logging.MongoDB.ConnString, cfg.Logging.MongoDB.Database, cfg.Logging.MongoDB.Collection)
 	}
 

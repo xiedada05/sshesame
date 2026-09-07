@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -438,22 +437,21 @@ func (ctx connContext) logEvent(entry logEntry) {
 		}
 
 		mongoSource := bson.D{
-			{"host", tcpSource.IP.String()},
-			{"port", tcpSource.Port},
+			{Key: "host", Value: tcpSource.IP.String()},
+			{Key: "port", Value: tcpSource.Port},
 		}
 
 		mongoEntry := bson.D{
-			{"time", timestamp},
-			{"source", mongoSource},
-			{"event_type", entry.eventType()},
-			{"event", eventDoc},
+			{Key: "time", Value: timestamp},
+			{Key: "source", Value: mongoSource},
+			{Key: "event_type", Value: entry.eventType()},
+			{Key: "event", Value: eventDoc},
 		}
 
-		go func() {
-			_, err := ctx.cfg.mongoDBHandle.collection.InsertOne(context.Background(), mongoEntry)
-			if err != nil {
-				warningLogger.Printf("Failed to log event to MongoDB: %v", err)
-			}
-		}()
+		select {
+		case ctx.cfg.mongoDBHandle.events <- mongoEntry:
+		default:
+			warningLogger.Printf("MongoDB event queue full, dropping event")
+		}
 	}
 }
