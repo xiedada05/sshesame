@@ -297,7 +297,40 @@ func (cfg *config) setupLogging() error {
 	return nil
 }
 
+// configOverrides carries settings from command line flags and environment
+// variables; they take precedence over the config file. Empty strings mean
+// "not set". jsonLogging is nil when not set.
+type configOverrides struct {
+	listenAddress     string
+	mongoDBConnString string
+	mongoDBDatabase   string
+	mongoDBCollection string
+	jsonLogging       *bool
+}
+
+func (cfg *config) applyOverrides(overrides configOverrides) {
+	if overrides.listenAddress != "" {
+		cfg.Server.ListenAddress = overrides.listenAddress
+	}
+	if overrides.mongoDBConnString != "" {
+		cfg.Logging.MongoDB.ConnString = overrides.mongoDBConnString
+	}
+	if overrides.mongoDBDatabase != "" {
+		cfg.Logging.MongoDB.Database = overrides.mongoDBDatabase
+	}
+	if overrides.mongoDBCollection != "" {
+		cfg.Logging.MongoDB.Collection = overrides.mongoDBCollection
+	}
+	if overrides.jsonLogging != nil {
+		cfg.Logging.JSON = *overrides.jsonLogging
+	}
+}
+
 func (cfg *config) load(configString string, dataDir string) error {
+	return cfg.loadWithOverrides(configString, dataDir, configOverrides{})
+}
+
+func (cfg *config) loadWithOverrides(configString string, dataDir string, overrides configOverrides) error {
 	*cfg = config{}
 
 	cfg.setDefaults()
@@ -305,6 +338,8 @@ func (cfg *config) load(configString string, dataDir string) error {
 	if err := yaml.UnmarshalStrict([]byte(configString), cfg); err != nil {
 		return err
 	}
+
+	cfg.applyOverrides(overrides)
 
 	if cfg.Server.TCPIPServices == nil {
 		cfg.Server.TCPIPServices = defaultTCPIPServices

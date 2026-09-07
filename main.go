@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"strconv"
 	"syscall"
 
 	"github.com/adrg/xdg"
@@ -26,10 +27,48 @@ func init() {
 	errorLogger = log.New(os.Stderr, "ERROR ", log.LstdFlags)
 }
 
+func flagOrEnv(flagValue string, envName string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	return os.Getenv(envName)
+}
+
+// flagOrEnvBool resolves the JSON logging setting: an explicitly passed
+// -json flag wins, then SSHESAME_JSON, otherwise nil ("not set").
+func flagOrEnvBool(flagSet bool, envName string) *bool {
+	if flagSet {
+		enabled := true
+		return &enabled
+	}
+	if value := os.Getenv(envName); value != "" {
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			errorLogger.Fatalf("Invalid value for %s: %q", envName, value)
+		}
+		return &parsed
+	}
+	return nil
+}
+
 func main() {
 	configFile := flag.String("config", "", "optional config file")
 	dataDir := flag.String("data_dir", path.Join(xdg.DataHome, "sshesame"), "data directory to store automatically generated host keys in")
+	listenAddress := flag.String("listen", "", "listen address (overrides config; env SSHESAME_LISTEN)")
+	mongoDBConnString := flag.String("mongodb_uri", "", "MongoDB connection string (overrides config; env SSHESAME_MONGODB_URI)")
+	mongoDBDatabase := flag.String("mongodb_database", "", "MongoDB database (overrides config; env SSHESAME_MONGODB_DATABASE)")
+	mongoDBCollection := flag.String("mongodb_collection", "", "MongoDB collection (overrides config; env SSHESAME_MONGODB_COLLECTION)")
+	jsonLogging := flag.Bool("json", false, "output activity logs as JSON (overrides config; env SSHESAME_JSON)")
 	flag.Parse()
+
+	jsonOverride := flagOrEnvBool(*jsonLogging, "SSHESAME_JSON")
+	overrides := configOverrides{
+		listenAddress:     flagOrEnv(*listenAddress, "SSHESAME_LISTEN"),
+		mongoDBConnString: flagOrEnv(*mongoDBConnString, "SSHESAME_MONGODB_URI"),
+		mongoDBDatabase:   flagOrEnv(*mongoDBDatabase, "SSHESAME_MONGODB_DATABASE"),
+		mongoDBCollection: flagOrEnv(*mongoDBCollection, "SSHESAME_MONGODB_COLLECTION"),
+		jsonLogging:       jsonOverride,
+	}
 
 	cfg := &config{}
 	configString := ""
@@ -40,7 +79,7 @@ func main() {
 		}
 		configString = string(configBytes)
 	}
-	err := cfg.load(configString, *dataDir)
+	err := cfg.loadWithOverrides(configString, *dataDir, overrides)
 	if err != nil {
 		errorLogger.Fatalf("Failed to load config: %v", err)
 	}
@@ -54,7 +93,7 @@ func main() {
 				warningLogger.Printf("Failed to read config file: %v", err)
 			}
 			configString = string(configBytes)
-			err = cfg.load(configString, *dataDir)
+			err = cfg.loadWithOverrides(configString, *dataDir, overrides)
 			if err != nil {
 				warningLogger.Printf("Failed to reload config: %v", err)
 			}
