@@ -1,0 +1,3 @@
+INFO 2026/05/22 19:42:52 No host keys configured, using keys at "C:\\Users\\csxt8\\AppData\\Local/sshesame"
+INFO 2026/05/22 19:42:52 Connected to MongoDB: mongodb://localhost:27017/main/sshesame_test
+INFO 2026/05/22 19:42:52 Listening on 127.0.0.1:2022

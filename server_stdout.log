@@ -1,0 +1,10 @@
+INFO 2026/05/22 20:34:40 No host keys configured, using keys at "C:\\Users\\csxt8\\AppData\\Local/sshesame"
+INFO 2026/05/22 20:34:40 Connected to MongoDB: mongodb://localhost:27017/main/sshesame_test
+INFO 2026/05/22 20:34:40 Listening on 127.0.0.1:2022
+2026/05/22 20:35:06 [127.0.0.1:62147] authentication for user "test" without credentials rejected
+2026/05/22 20:35:06 [127.0.0.1:62147] authentication for user "test" with password "password" accepted
+2026/05/22 20:35:06 [127.0.0.1:62147] connection with client version "SSH-2.0-Go" established
+2026/05/22 20:35:06 [127.0.0.1:62147] [channel 0] session requested
+2026/05/22 20:35:06 [127.0.0.1:62147] [channel 0] command "hostname; whoami; echo hello-from-sshesame" requested
+2026/05/22 20:35:06 [127.0.0.1:62147] [channel 0] closed
+2026/05/22 20:35:06 [127.0.0.1:62147] connection closed
